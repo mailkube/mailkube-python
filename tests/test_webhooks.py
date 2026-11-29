@@ -18,6 +18,7 @@ import pytest
 from mailkube import (
     EmailBouncedEvent,
     EmailClickedEvent,
+    EmailComplainedEvent,
     EmailDeliveredEvent,
     EmailFailedEvent,
     EmailOpenedEvent,
@@ -164,6 +165,12 @@ def test_sign_accepts_a_str_payload_as_utf8():
 _DELIVERY = {"recipient": "b@y.com", "timestamp": "t"}
 _FAILURE = {"recipient": "b@y.com", "timestamp": "t", "code": 550, "reason": "blocked"}
 _OPEN = {"ipAddress": "1.2.3.4", "userAgent": "UA", "timestamp": "t"}
+_COMPLAINT = {
+    "recipient": "alice@example.com",
+    "timestamp": "2026-10-15T08:30:00.000Z",
+    "feedback_type": "abuse",
+    "provider": "yahoo.com",
+}
 
 PAYLOADS = {
     "email.sent": {**_msg_ctx(), "sent": _DELIVERY},
@@ -175,6 +182,7 @@ PAYLOADS = {
     "email.suppressed": {**_msg_ctx(), "suppression": {"recipients": ["b@y.com"], "timestamp": "t"}},
     "email.opened": {**_msg_ctx(), "open": _OPEN},
     "email.clicked": {**_msg_ctx(), "click": {**_OPEN, "link": "https://x/y"}},
+    "email.complained": {**_msg_ctx(), "complaint": _COMPLAINT},
     "domain.status": {
         "domain": "acme.com",
         "status": "active",
@@ -211,6 +219,7 @@ def test_catalogue_matches_the_union():
         "email.suppressed",
         "email.opened",
         "email.clicked",
+        "email.complained",
         "domain.status",
         "webhook.status",
     }
@@ -311,6 +320,19 @@ def test_parse_clicked_camelcase_aliases():
     assert event.data.click.ip_address == "1.2.3.4"
     assert event.data.click.user_agent == "UA"
     assert event.data.click.link == "https://x/y"
+
+
+def test_parse_complained_fields():
+    event = parse_event(_event("email.complained", PAYLOADS["email.complained"]))
+    assert isinstance(event, EmailComplainedEvent)
+    assert event.data.email_id == "e1"
+    assert event.data.complaint.recipient == "alice@example.com"
+    assert event.data.complaint.timestamp == "2026-10-15T08:30:00.000Z"
+    assert event.data.complaint.feedback_type == "abuse"
+    assert event.data.complaint.provider == "yahoo.com"
+    dumped = event.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    assert dumped["data"]["complaint"] == _COMPLAINT
+    assert dumped["data"]["from"] == "a@x.com"
 
 
 def test_elected_country_parses():

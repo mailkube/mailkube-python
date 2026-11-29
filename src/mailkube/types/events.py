@@ -81,6 +81,21 @@ class ClickContext(EngagementContext):
     link: str
 
 
+class ComplaintContext(_Model):
+    """A spam complaint from a recipient's mailbox provider (``email.complained``).
+
+    ``recipient`` is the lowercased address that complained, and it is suppressed from then on.
+    ``timestamp`` is when the provider's report arrived. ``feedback_type`` is ``abuse`` today and
+    ``provider`` is the domain of the feedback loop that sent the report; both stay plain ``str``
+    so a newly added value never breaks parsing.
+    """
+
+    recipient: str
+    timestamp: str
+    feedback_type: str
+    provider: str
+
+
 class SuppressionContext(_Model):
     """The recipients suppressed for a send (``email.suppressed``)."""
 
@@ -184,6 +199,12 @@ class ClickedData(MessageContext):
     click: ClickContext
 
 
+class ComplainedData(MessageContext):
+    """``data`` for ``email.complained``."""
+
+    complaint: ComplaintContext
+
+
 class DomainStatusData(_Model):
     """``data`` for ``domain.status`` (no message context)."""
 
@@ -283,6 +304,13 @@ class EmailClickedEvent(_Event):
     data: ClickedData
 
 
+class EmailComplainedEvent(_Event):
+    """A recipient's mailbox provider reported the message as spam."""
+
+    type: Literal["email.complained"]
+    data: ComplainedData
+
+
 class DomainStatusEvent(_Event):
     """A sending domain's status or onboarding state changed."""
 
@@ -327,6 +355,7 @@ WebhookEvent = Annotated[
     | Annotated[EmailFailedEvent, UnionTag("email.failed")]
     | Annotated[EmailOpenedEvent, UnionTag("email.opened")]
     | Annotated[EmailClickedEvent, UnionTag("email.clicked")]
+    | Annotated[EmailComplainedEvent, UnionTag("email.complained")]
     | Annotated[DomainStatusEvent, UnionTag("domain.status")]
     | Annotated[WebhookStatusEvent, UnionTag("webhook.status")]
     | Annotated[UnknownEvent, UnionTag(_UNKNOWN_TAG)],

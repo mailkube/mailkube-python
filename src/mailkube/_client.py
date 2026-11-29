@@ -46,7 +46,8 @@ class Mailkube(BaseClient):
             timeout: Per-request timeout in seconds (ignored when ``http_client`` is given).
             user_agent_suffix: A ``name/version`` token identifying software that wraps this
                 SDK — a CLI, an internal service, a framework integration — appended after this
-                SDK's own token so both are visible. A value containing CR or LF is ignored.
+                SDK's own token so both are visible. A value containing CR, LF or a non-ASCII
+                character is ignored.
             http_client: An optional ``httpx.Client`` to use instead of a built-in one. When
                 supplied, the caller owns its lifecycle — :meth:`close` will not close it.
         """
