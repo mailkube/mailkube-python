@@ -34,6 +34,23 @@ _HEADER_PARAMS = {"idempotency_key": "Idempotency-Key"}
 _ISO_PARAMS = frozenset({"scheduled_at", "scheduled_at_gte", "scheduled_at_lte"})
 
 
+def _sendable_header(value: str) -> bool:
+    """Whether ``value`` can travel as an HTTP header value: ASCII only, with no CR or LF.
+
+    httpx encodes header values as ASCII, and a line break could split the request, so a value
+    failing this test is refused (or, for the User-Agent suffix, dropped) before any transport call.
+    """
+    return value.isascii() and "\r" not in value and "\n" not in value
+
+
+def _unsendable_header_error(name: str) -> MailkubeError:
+    """The error for a caller value that fails :func:`_sendable_header`.
+
+    It names the parameter and never the value: an API key is a secret, and this text reaches logs.
+    """
+    return MailkubeError(f"{name} contains a non-ASCII character or a line break, so it cannot be sent as a header.")
+
+
 def _decode_json(raw: bytes) -> object:
     """Best-effort JSON decode; returns ``None`` for an empty or undecodable body."""
     if not raw:
@@ -101,20 +118,23 @@ class BaseClient:
                 SDK, appended after this SDK's own token.
 
         Raises:
-            MailkubeError: If no API key is provided or found in the environment.
+            MailkubeError: If no API key is provided or found in the environment, or if it
+                contains a non-ASCII character or a line break and so cannot be sent as a header.
         """
         resolved_key = api_key or os.environ.get("MAILKUBE_API_KEY")
         if not resolved_key:
             raise MailkubeError(  # noqa: TRY003 — a specific, actionable setup message
                 "No API key provided. Pass api_key=... or set the MAILKUBE_API_KEY environment variable."
             )
+        if not _sendable_header(resolved_key):
+            raise _unsendable_header_error("api_key" if api_key else "MAILKUBE_API_KEY")
         self._api_key = resolved_key
         self._base_url = base_url or os.environ.get("MAILKUBE_BASE_URL") or DEFAULT_BASE_URL
         self._timeout = timeout
         suffix = (user_agent_suffix or "").strip()
-        # Dropped rather than sanitized: a header value that could split the request is not one
-        # this package will send, and silently repairing it hides the caller's bug.
-        self._user_agent_suffix = "" if "\r" in suffix or "\n" in suffix else suffix
+        # Dropped rather than sanitized: a header value that could split the request, or that httpx
+        # cannot encode, is not one this package will send, and silently repairing it hides the bug.
+        self._user_agent_suffix = suffix if _sendable_header(suffix) else ""
 
     def _build_url(self, path: str) -> str:
         """Join a relative path onto the (trailing-slash) base URL.
@@ -227,7 +247,10 @@ class BaseClient:
         headers: dict[str, str] = {}
         for key, value in params.items():
             if key in _HEADER_PARAMS:
-                headers[_HEADER_PARAMS[key]] = str(value)
+                header_value = str(value)
+                if not _sendable_header(header_value):
+                    raise _unsendable_header_error(key)
+                headers[_HEADER_PARAMS[key]] = header_value
             elif key == "attachments":
                 body["attachments"] = encode_attachments(cast("list[Attachment]", value))
             elif key in _ISO_PARAMS:

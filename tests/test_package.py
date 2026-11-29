@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.metadata
 import pathlib
 
+import httpx
 import pytest
 
 import mailkube
+from conftest import make_async_client, make_client, ok_handler
 
 
 def test_version_matches_the_installed_distribution():
@@ -51,12 +54,83 @@ def test_the_async_client_carries_the_user_agent_suffix_too():
     assert client._default_headers()["User-Agent"] == f"mailkube-python/{mailkube.__version__} my-cli/1.0.0"
 
 
-@pytest.mark.parametrize("suffix", ["", "   ", "cli/1.0\ninjected: yes", "cli/1.0\rinjected: yes"])
-def test_an_unusable_user_agent_suffix_leaves_the_header_untouched(suffix: str):
-    """Blank is a no-op; CR/LF is dropped rather than cleaned, so nothing can split the header."""
-    client = mailkube.Mailkube(api_key="mk_test", user_agent_suffix=suffix)
+_UNSENDABLE_SUFFIXES = [
+    "",
+    "   ",
+    "cli/1.0\ninjected: yes",
+    "cli/1.0\rinjected: yes",
+    "cli/1.0 \u00e9",
+    "cli/1.0 \u00ff",
+    "cli/1.0 \U0001f4e7",
+]
+
+
+@pytest.mark.parametrize("client_class", [mailkube.Mailkube, mailkube.AsyncMailkube])
+@pytest.mark.parametrize("suffix", _UNSENDABLE_SUFFIXES)
+def test_an_unusable_user_agent_suffix_leaves_the_header_untouched(client_class, suffix: str):
+    """Blank is a no-op; CR/LF or non-ASCII is dropped rather than cleaned, so no header is unsendable."""
+    client = client_class(api_key="mk_test", user_agent_suffix=suffix)
 
     assert client._default_headers()["User-Agent"] == f"mailkube-python/{mailkube.__version__}"
+
+
+_UNSENDABLE_VALUES = ["mk_test_\u00e9", "mk_test_\u00ff", "mk_test_\U0001f4e7", "mk_test\nx", "mk_test\rx"]
+
+
+@pytest.mark.parametrize("client_class", [mailkube.Mailkube, mailkube.AsyncMailkube])
+@pytest.mark.parametrize("key", _UNSENDABLE_VALUES)
+def test_an_unsendable_api_key_argument_is_refused_without_echoing_it(client_class, key: str):
+    with pytest.raises(mailkube.MailkubeError) as raised:
+        client_class(api_key=key)
+
+    assert key not in str(raised.value)
+    assert "api_key" in str(raised.value)
+
+
+@pytest.mark.parametrize("client_class", [mailkube.Mailkube, mailkube.AsyncMailkube])
+@pytest.mark.parametrize("key", _UNSENDABLE_VALUES)
+def test_an_unsendable_api_key_from_the_environment_is_refused(client_class, key: str, monkeypatch):
+    monkeypatch.setenv("MAILKUBE_API_KEY", key)
+
+    with pytest.raises(mailkube.MailkubeError) as raised:
+        client_class()
+
+    assert key not in str(raised.value)
+    assert "MAILKUBE_API_KEY" in str(raised.value)
+
+
+_SEND = {"from_": "a@example.com", "to": "b@example.com", "subject": "s", "text": "t"}
+
+
+@pytest.mark.parametrize("key", ["key-\u00e9", "key-\u00ff", "key-\U0001f4e7", "key\nx", "key\rx"])
+def test_an_unsendable_idempotency_key_is_refused_before_any_request(key: str):
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return ok_handler(request)
+
+    with pytest.raises(mailkube.MailkubeError) as raised:
+        make_client(handler).emails.send(**_SEND, idempotency_key=key)
+
+    assert calls == []
+    assert key not in str(raised.value)
+    assert "idempotency_key" in str(raised.value)
+
+
+@pytest.mark.parametrize("key", ["key-\u00e9", "key-\u00ff", "key-\U0001f4e7", "key\nx", "key\rx"])
+def test_an_unsendable_idempotency_key_is_refused_before_any_request_async(key: str):
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return ok_handler(request)
+
+    with pytest.raises(mailkube.MailkubeError) as raised:
+        asyncio.run(make_async_client(handler).emails.send(**_SEND, idempotency_key=key))
+
+    assert calls == []
+    assert key not in str(raised.value)
 
 
 def test_a_surrounding_space_in_the_user_agent_suffix_is_trimmed():

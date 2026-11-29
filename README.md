@@ -35,9 +35,10 @@ client = Mailkube(
 
 `user_agent_suffix` is for tools built *on* the SDK — a CLI, an internal service, a framework
 integration. It is appended after this SDK's own token, which always leads:
-`mailkube-python/1.5.0 my-cli/1.0.0`. Surrounding whitespace is trimmed; a value containing CR or
-LF is ignored outright rather than cleaned up, because a header value that could split the request
-is not one this package will send.
+`mailkube-python/1.5.0 my-cli/1.0.0`. Surrounding whitespace is trimmed; a value containing CR,
+LF or a non-ASCII character is ignored outright rather than cleaned up, because a header value that
+could split the request or fail to encode is not one this package will send. An API key containing a
+non-ASCII character or a line break raises `MailkubeError` when the client is created.
 
 `AsyncMailkube` takes the same arguments. Both also accept `http_client=` — your own
 `httpx.Client` / `httpx.AsyncClient` — if you need custom transport, proxies, or mTLS; the SDK
@@ -89,7 +90,8 @@ asyncio.run(main())
 ### Idempotency
 
 Pass `idempotency_key` to safely retry a send without risking a duplicate — sent as the
-`Idempotency-Key` header, not in the body:
+`Idempotency-Key` header, not in the body. A key containing a non-ASCII character or a line break
+raises `MailkubeError` before any request is sent:
 
 ```python
 email = client.emails.send(
@@ -339,6 +341,7 @@ This version parses the following into typed models. Anything else arrives as `U
 | `email.suppressed` | `EmailSuppressedEvent` | `suppression` — recipients dropped before sending |
 | `email.opened` | `EmailOpenedEvent` | `open` — tracking pixel loaded |
 | `email.clicked` | `EmailClickedEvent` | `click` — tracked link followed |
+| `email.complained` | `EmailComplainedEvent` | `complaint`: the recipient reported the message as spam and is now suppressed |
 | `domain.status` | `DomainStatusEvent` | a sending domain's status or onboarding transition |
 | `webhook.status` | `WebhookStatusEvent` | a webhook endpoint's status transition |
 
