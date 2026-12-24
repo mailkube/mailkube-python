@@ -45,8 +45,9 @@ from the SDK; without a suffix, none of them is distinguishable from direct use.
 - The contract token stays **leading and unchanged**. The suffix is appended after a single space:
   `mailkube-go/1.1.0 mailkube-cli/1.0.0`.
 - Ask for the conventional `name/version` form, and trim surrounding whitespace.
-- **A value containing CR or LF is ignored, not sanitized.** A header value that could be split is
-  not a value the SDK should send at all, and silently repairing it hides the caller's bug.
+- **A value containing CR, LF or any non-ASCII character is ignored, not sanitized.** A header
+  value that could be split, or that the HTTP library cannot encode, is not a value the SDK should
+  send at all, and silently repairing it hides the caller's bug.
 
 A framework integration built on an SDK **must** set it to its own `name/version`; see
 `INTEGRATION_CONTRACT.md`.
@@ -209,6 +210,10 @@ received), a webhook signature-verification type, and an API error type carrying
   identically.
 - A transport failure with no HTTP response is **not** an API error. Neither is a 2xx body that is
   not the expected shape.
+- **A caller value the SDK must send as a header, such as the API key or an idempotency key, raises
+  the base error before any request when it contains CR, LF or a non-ASCII character.** The HTTP
+  library's own encoding error would otherwise escape the SDK's hierarchy, or the value would go out
+  as bytes the server never issued. The message names the parameter, never its value.
 
 ## Webhooks
 

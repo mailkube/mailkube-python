@@ -16,6 +16,7 @@ Load the relevant rule file from `.rules/` based on the task.
 | `.rules/SDK_CONTRACT.md` | Adding a resource, verb, response model, paginated listing, or **inbound webhook event**: the cross-SDK decisions (config, layering, naming, errors, pagination, webhooks) every mailkube SDK implements identically. Shared verbatim across every SDK; changes are made centrally. |
 | `.rules/SDK_DESIGN.md` | The same tasks, for the **Python realization**: module layout, `httpx`/pydantic choices, the sync/async single-divergence-point rule, typing idioms, and this SDK's grandfathered exceptions. |
 | `.rules/RELEASE.md` | Touching `release.yml`, `[tool.semantic_release]`, versioning, or the PyPI OIDC publish flow. |
+| `.rules/CI_GATES.md` | Adding, removing or weakening a CI job, or when a release fails after the tag was already pushed: why the publish-readiness, dependency-floor, example-compilation and release-permission gates exist. Shared verbatim across every mailkube repo; changes are made centrally. |
 
 ## Key Conventions (always apply)
 
